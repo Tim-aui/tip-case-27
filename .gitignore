@@ -1,0 +1,18 @@
+# Каталоги сборки
+build*/
+cmake-build-*/
+
+# Рабочие данные программы
+*.db
+*.db-wal
+*.db-shm
+*.db.session
+backups/
+
+# IDE и система
+.vscode/
+.idea/
+.DS_Store
+
+# Материалы задания
+input/

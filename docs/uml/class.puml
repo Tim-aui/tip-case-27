@@ -1,0 +1,172 @@
+@startuml class
+!include common.iuml
+skinparam linetype ortho
+hide empty members
+
+package "Модель предметной области" {
+  enum Role {
+    STOREKEEPER
+    MANAGER
+    ADMIN
+  }
+  class User {
+    - id : int
+    - login : string
+    - passwordHash : string
+    - salt : string
+    - role : Role
+    - active : bool
+    + checkPassword(pwd : string) : bool
+    + can(perm : Permission) : bool
+  }
+  class Category {
+    - id : int
+    - name : string
+  }
+  class Product {
+    - id : int
+    - sku : string
+    - name : string
+    - unit : string
+    - price : Money
+    - minStock : double
+    - reorderQty : double
+    + needsReorder(qty : double) : bool
+  }
+  class Supplier {
+    - id : int
+    - name : string
+    - inn : string
+    - contacts : string
+    - leadTimeDays : int
+  }
+  class StockItem {
+    - product : Product*
+    - quantity : double
+    - location : string
+    + increase(q : double)
+    + decrease(q : double)
+  }
+  enum DocStatus {
+    DRAFT
+    POSTED
+    CANCELLED
+  }
+  abstract class Document {
+    # id : int
+    # number : string
+    # date : DateTime
+    # status : DocStatus
+    # author : User*
+    + addLine(p : Product*, q : double, price : Money)
+    + {abstract} post(stock : StockService&)
+    + cancel()
+  }
+  class DocumentLine {
+    - product : Product*
+    - quantity : double
+    - price : Money
+    + total() : Money
+  }
+  class GoodsReceipt {
+    - supplier : Supplier*
+    + post(stock : StockService&)
+  }
+  class GoodsIssue {
+    - recipient : string
+    + post(stock : StockService&)
+  }
+  class InventoryCount {
+    + post(stock : StockService&)
+    + discrepancies() : vector<Line>
+  }
+  class PurchaseOrder {
+    - supplier : Supplier*
+    + post(stock : StockService&)
+    + exportCsv(path : string)
+  }
+  class StockMovement {
+    - id : int
+    - product : Product*
+    - delta : double
+    - document : Document*
+    - timestamp : DateTime
+  }
+  class AuditRecord {
+    - timestamp : DateTime
+    - user : User*
+    - action : string
+    - details : string
+  }
+}
+
+package "Сервисы и хранилище" {
+  interface IRepository<T> {
+    + findById(id : int) : optional<T>
+    + findAll(f : Filter) : vector<T>
+    + save(obj : T&)
+    + remove(id : int)
+  }
+  class SqliteStorage {
+    - db : sqlite3*
+    + beginTransaction()
+    + commit()
+    + rollback()
+  }
+  class StockService {
+    + quantityOf(p : Product&) : double
+    + apply(doc : Document&)
+    + belowMinimum() : vector<Product*>
+  }
+  class OrderService {
+    + checkReorder(p : Product&)
+    + createDraftOrder(s : Supplier&) : PurchaseOrder
+  }
+  class ReportService {
+    + stockReport(f : Filter) : Table
+    + movementReport(from, to) : Table
+    + abcAnalysis(from, to) : Table
+  }
+  class AuthService {
+    + login(l : string, p : string) : Session
+    + require(s : Session, perm : Permission)
+  }
+  class AuditLog {
+    + write(u : User&, action : string, d : string)
+  }
+  class CliController {
+    + run(argc : int, argv : char**) : int
+  }
+}
+
+User --> Role
+Product "*" --> "1" Category
+Product "*" --> "0..1" Supplier : основной\nпоставщик
+StockItem "1" --> "1" Product
+Document <|-- GoodsReceipt
+Document <|-- GoodsIssue
+Document <|-- InventoryCount
+Document <|-- PurchaseOrder
+Document *-- "1..*" DocumentLine
+Document --> DocStatus
+Document "*" --> "1" User : автор
+DocumentLine "*" --> "1" Product
+GoodsReceipt "*" --> "1" Supplier
+PurchaseOrder "*" --> "1" Supplier
+StockMovement "*" --> "1" Document
+AuditRecord "*" --> "1" User
+
+SqliteStorage ..|> IRepository
+StockService o-- SqliteStorage
+StockService ..> StockItem
+StockService ..> StockMovement : создаёт
+OrderService --> StockService
+OrderService ..> PurchaseOrder : создаёт
+ReportService o-- SqliteStorage
+AuditLog ..> AuditRecord : создаёт
+CliController --> AuthService
+CliController --> StockService
+CliController --> OrderService
+CliController --> ReportService
+CliController --> AuditLog
+@enduml

@@ -1,0 +1,54 @@
+@startuml sequence
+!include common.iuml
+autonumber
+actor "Кладовщик" as K
+participant ":CliController" as C
+participant ":AuthService" as A
+participant ":GoodsIssue" as D
+participant ":StockService" as S
+database ":SqliteStorage" as DB
+participant ":OrderService" as O
+participant ":AuditLog" as L
+
+K -> C : issue ~--doc RN-0042 ~--sku A-100 ~--qty 5
+activate C
+C -> A : require(session, ISSUE_GOODS)
+activate A
+A --> C : ok
+deactivate A
+C -> D : addLine(product A-100, 5)
+C -> D : post(stockService)
+activate D
+D -> S : apply(this)
+activate S
+S -> DB : beginTransaction()
+S -> DB : quantityOf(A-100)
+DB --> S : 12
+alt остаток < требуемого количества
+  S -> DB : rollback()
+  S --> D : InsufficientStock(A-100, есть 12)
+  D --> C : ошибка
+  C --> K : «Недостаточно товара A-100: доступно 12»
+else остатка достаточно
+  S -> DB : UPDATE stock SET qty = 7
+  S -> DB : INSERT stock_movement(-5, RN-0042)
+  S -> DB : UPDATE document SET status = POSTED
+  S -> DB : commit()
+  S --> D : ok
+  deactivate S
+  D --> C : проведён
+  deactivate D
+  C -> L : write(user, "POST_ISSUE", "RN-0042")
+  C -> O : checkReorder(A-100)
+  activate O
+  O -> S : quantityOf(A-100)
+  S --> O : 7
+  opt 7 < minStock (10)
+    O -> DB : save(PurchaseOrder DRAFT, A-100 × reorderQty)
+    O --> C : создан черновик заказа ЗП-0013
+  end
+  deactivate O
+  C --> K : «Накладная RN-0042 проведена.\nОстаток A-100: 7 (ниже минимума,\nсоздан черновик заказа ЗП-0013)»
+end
+deactivate C
+@enduml

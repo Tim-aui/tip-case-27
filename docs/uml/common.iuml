@@ -1,0 +1,19 @@
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam roundCorner 6
+skinparam ArrowColor #333333
+skinparam ActorBorderColor #333333
+skinparam ActorBackgroundColor #FFFFFF
+skinparam UsecaseBorderColor #333333
+skinparam UsecaseBackgroundColor #F4F6FA
+skinparam ClassBorderColor #333333
+skinparam ClassBackgroundColor #FFFFFF
+skinparam ClassHeaderBackgroundColor #E8ECF4
+skinparam PackageBorderColor #777777
+skinparam RectangleBorderColor #333333
+skinparam ParticipantBorderColor #333333
+skinparam ParticipantBackgroundColor #F4F6FA
+skinparam SequenceLifeLineBorderColor #888888
+skinparam NoteBackgroundColor #FFFBE6
+skinparam NoteBorderColor #B59F3B

@@ -1,0 +1,48 @@
+@startuml usecase
+!include common.iuml
+left to right direction
+actor "Кладовщик" as K
+actor "Менеджер склада" as M
+actor "Администратор" as A
+actor "Поставщик\n(внешний)" as P <<external>>
+actor "Системный таймер" as T <<system>>
+M -|> K
+
+rectangle "StockKeeper — система управления складом" {
+  usecase "Войти в систему" as UC0
+  usecase "Найти товар /\nпросмотреть остатки" as UC1
+  usecase "Оформить приход\n(приходная накладная)" as UC2
+  usecase "Оформить расход\n(расходная накладная)" as UC3
+  usecase "Проверить наличие\nостатка" as UC3a
+  usecase "Провести инвентаризацию" as UC4
+  usecase "Вести справочник товаров\nи категорий" as UC5
+  usecase "Вести справочник\nпоставщиков" as UC6
+  usecase "Сформировать заказ\nпоставщику" as UC7
+  usecase "Проверить остатки\nниже минимума" as UC7a
+  usecase "Построить отчёт\n(остатки, движение, ABC)" as UC8
+  usecase "Импорт / экспорт CSV" as UC9
+  usecase "Управлять пользователями\nи ролями" as UC10
+  usecase "Просмотреть журнал аудита" as UC11
+  usecase "Создать / восстановить\nрезервную копию" as UC12
+}
+
+K --> UC0
+K --> UC1
+K --> UC2
+K --> UC3
+K --> UC4
+M --> UC5
+M --> UC6
+M --> UC7
+M --> UC8
+M --> UC9
+A --> UC0
+A --> UC10
+A --> UC11
+A --> UC12
+UC3 ..> UC3a : <<include>>
+UC7 ..> UC7a : <<extend>>\nостаток < мин.
+T --> UC7a
+UC3 <.. UC7a : <<extend>>\nпосле проведения
+UC7 --> P : экспорт заказа\n(CSV)
+@enduml

@@ -1,0 +1,116 @@
+@startuml class_impl
+!include common.iuml
+skinparam linetype ortho
+hide empty members
+title Диаграмма классов реализации StockKeeper 1.0 (слои хранения и сервисов)
+
+package "Слой представления" {
+  class CliController {
+    + run(argc, argv) : int
+    + execute(tokens) : int
+  }
+  class Args
+  class CsvImporter {
+    + importProducts(path, user)
+    + importSuppliers(path, user)
+    + importOpeningStock(path, user)
+    + readLines(path)
+    + readFacts(path)
+  }
+}
+
+package "Бизнес-логика" {
+  class Application <<composition root>>
+  class AuthService {
+    + login(login, pwd) : Session
+    + resume(token) : optional<Session>
+    + require(s, perm)
+  }
+  class StockService {
+    + post(doc, user)
+    + reverse(doc, user)
+    + move(productId, delta)
+    + quantityOf(p) : double
+    + checkInvariant()
+  }
+  class OrderService {
+    + checkReorder(p, user)
+    + createDraftOrder(s, user)
+    + receiptFromOrder(order)
+  }
+  class ReportService {
+    + stockReport(date) : Table
+    + movementReport(from, to) : Table
+    + abcAnalysis(from, to, a, b) : Table
+  }
+  class AuditLog {
+    + write(user, action, details)
+  }
+  abstract class Document {
+    + {abstract} post(stock : StockService&)
+  }
+  class GoodsReceipt
+  class GoodsIssue
+  class InventoryCount
+  class PurchaseOrder
+  Document <|-- GoodsReceipt
+  Document <|-- GoodsIssue
+  Document <|-- InventoryCount
+  Document <|-- PurchaseOrder
+}
+
+package "Слой хранения" {
+  interface "IRepository<T>" as IRepo {
+    + findById(id) : optional<T>
+    + findAll(f : Filter) : vector<T>
+    + save(obj : T&)
+    + remove(id)
+  }
+  class ProductRepository
+  class CategoryRepository
+  class SupplierRepository
+  class UserRepository
+  class DocumentRepository {
+    + require(number)
+    + save(doc)
+    + nextNumber(type)
+  }
+  class SqliteStorage {
+    + prepare(sql) : Statement
+    + beginTransaction() / commit() / rollback()
+    + backupTo(file) / restoreFrom(file)
+  }
+  class Statement
+  class Transaction <<RAII>>
+}
+
+ProductRepository ..|> IRepo
+CategoryRepository ..|> IRepo
+SupplierRepository ..|> IRepo
+UserRepository ..|> IRepo
+ProductRepository o-- SqliteStorage
+CategoryRepository o-- SqliteStorage
+SupplierRepository o-- SqliteStorage
+UserRepository o-- SqliteStorage
+DocumentRepository o-- SqliteStorage
+DocumentRepository ..> Document : создаёт
+SqliteStorage ..> Statement : создаёт
+Transaction --> SqliteStorage
+
+CliController --> Application
+CliController ..> Args
+CliController ..> CsvImporter
+Application *-- SqliteStorage
+Application *-- AuthService
+Application *-- StockService
+Application *-- OrderService
+Application *-- ReportService
+Application *-- AuditLog
+StockService --> ProductRepository
+StockService --> DocumentRepository
+StockService ..> Document : post()
+OrderService --> StockService
+ReportService --> ProductRepository
+AuthService --> UserRepository
+AuthService --> AuditLog
+@enduml
