@@ -1,0 +1,139 @@
+# Дистрибутивы при присвоении метки: git tag v1.0.0 && git push origin v1.0.0
+name: Дистрибутивы
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Метка совпадает с версией проекта
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          version="$(sed -nE 's/^ +VERSION ([0-9.]+)$/\1/p' CMakeLists.txt)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Метка $GITHUB_REF_NAME, а в CMakeLists.txt версия $version"
+            exit 1
+          fi
+
+  tests:
+    name: Тесты
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Пакет ${{ matrix.platform }}
+    needs: [version, tests]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          # Самая старая доступная Ubuntu: программа запустится и на более новых системах
+          - { platform: linux-x86_64, os: ubuntu-22.04 }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm }
+          - { platform: macos-universal, os: macos-latest }
+          - { platform: windows-x64, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    env:
+      E2E_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Параметры сборки
+        run: |
+          args=(-DCMAKE_BUILD_TYPE=Release -DSTOCKKEEPER_PACKAGE_PLATFORM=${{ matrix.platform }})
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+              # SQLite и libstdc++ внутри программы: архив работает без установки библиотек
+              args+=("-DSQLite3_LIBRARY=$(gcc -print-file-name=libsqlite3.a)"
+                     "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc") ;;
+            macOS)
+              args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
+            Windows)
+              vcpkg install sqlite3:x64-windows-static
+              args+=("-DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+                     -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
+          esac
+          cmake -S . -B build "${args[@]}"
+      - name: Сборка и упаковка
+        run: |
+          cmake --build build --config Release -j4
+          (cd build && cpack -C Release)
+          mkdir dist
+          find build -maxdepth 1 \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.zip' \) -exec mv {} dist/ \;
+          ls -l dist
+      - name: Проверка готового архива
+        run: |
+          mkdir unpacked
+          if [ "$RUNNER_OS" = Windows ]; then 7z x dist/*.zip -ounpacked; else tar xzf dist/*.tar.gz -C unpacked; fi
+          tests/e2e.sh unpacked/*/bin/stockkeeper*
+      - name: Проверка установки .deb
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          tests/e2e.sh stockkeeper
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  image:
+    name: Образ в ghcr.io
+    needs: [version, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ needs.version.outputs.version }}
+            ${{ steps.image.outputs.name }}:latest
+
+  release:
+    name: Публикация выпуска
+    needs: [package, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Создать выпуск с файлами
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "StockKeeper $GITHUB_REF_NAME"

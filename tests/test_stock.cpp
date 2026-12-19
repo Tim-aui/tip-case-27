@@ -138,3 +138,20 @@ TEST_F(WarehouseTest, AuditCannotBeModified) {
     EXPECT_THROW(app->db.exec("UPDATE audit SET action = 'x'"), DbError);
     EXPECT_THROW(app->db.exec("DELETE FROM audit"), DbError);
 }
+
+// Граница FR-20: заказ нужен, когда остаток НИЖЕ минимума, а не равен ему.
+TEST_F(WarehouseTest, StockEqualToMinimumIsNotReordered) {
+    receipt(gloves, 12);
+    issue(gloves, 2);  // ровно минимум — 10
+    EXPECT_TRUE(app->orders.checkAll(manager).empty());
+    issue(gloves, 1);
+    EXPECT_EQ(app->orders.checkAll(manager).size(), 1u);
+}
+
+TEST_F(WarehouseTest, ExactStockCanBeIssuedToZero) {
+    receipt(masks, 0.3);
+    issue(masks, 0.1);
+    issue(masks, 0.2);  // 0.3 - 0.1 в double меньше 0.2
+    EXPECT_DOUBLE_EQ(app->stock.quantityOf(masks), 0);
+    EXPECT_THROW(issue(masks, 0.001), UserError);
+}

@@ -87,10 +87,15 @@ target_sources(stockkeeper_core PRIVATE ${STOCKKEEPER_SOURCES} ${STOCKKEEPER_HEA
 target_include_directories(stockkeeper_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(stockkeeper_core PUBLIC ${STOCKKEEPER_SQLITE_TARGET})
 target_compile_features(stockkeeper_core PUBLIC cxx_std_17)
+# Номер версии задаётся в одном месте — в project()
+target_compile_definitions(stockkeeper_core PUBLIC STOCKKEEPER_VERSION="${PROJECT_VERSION}")
 stockkeeper_set_warnings(stockkeeper_core)
 
 # Исполняемый файл
 add_executable(stockkeeper src/main.cpp)
+if(MSVC)
+    target_sources(stockkeeper PRIVATE src/stockkeeper.manifest)
+endif()
 target_include_directories(stockkeeper PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(stockkeeper PRIVATE stockkeeper_core)
 stockkeeper_set_warnings(stockkeeper)
@@ -98,7 +103,8 @@ stockkeeper_set_warnings(stockkeeper)
 # Демонстрационные CSV-файлы копируются рядом с программой
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/examples DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
-install(TARGETS stockkeeper RUNTIME DESTINATION bin)
+# Установка и дистрибутивы
+include(Packaging)
 
 # ------------------------------------------------------------------- тесты
 if(STOCKKEEPER_BUILD_TESTS)

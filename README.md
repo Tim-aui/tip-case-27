@@ -1,5 +1,7 @@
 # StockKeeper — система управления складом
 
+[![Тесты](https://github.com/Tim-aui/tip-case-27/actions/workflows/ci.yml/badge.svg)](https://github.com/Tim-aui/tip-case-27/actions/workflows/ci.yml)
+
 Проект по дисциплине «Технологии индустриального программирования», тема № 27
 «Система управления складом (Inventory Management)».
 Авторы: Баринин Т. М., Ермаков А. В., Блох М. Е. (ЭФБО-04-25).
@@ -28,12 +30,15 @@ StockKeeper — кроссплатформенное консольное при
 
 ```
 ├── CMakeLists.txt          корневой файл сборки
+├── Dockerfile              образ программы
+├── .github/workflows/      CI: тесты при push, дистрибутивы по меткам
 ├── cmake/                  пользовательские модули CMake
 │   ├── CompilerWarnings.cmake
+│   ├── Packaging.cmake     установка и дистрибутивы (CPack)
 │   └── PreventInSourceBuilds.cmake
 ├── include/stockkeeper/    публичные заголовки (.h)
 ├── src/                    исходный код (.cpp) и main.cpp
-├── tests/                  модульные тесты GoogleTest (необязательно)
+├── tests/                  модульные тесты GoogleTest и сквозной сценарий e2e.sh
 ├── examples/               демонстрационные CSV-файлы
 └── docs/                   SRS (pdf/html) и UML (PlantUML + SVG)
 ```
@@ -97,6 +102,38 @@ cmake -S . -B build-tests -DSTOCKKEEPER_BUILD_TESTS=ON
 cmake --build build-tests
 cd build-tests && ctest --output-on-failure
 ```
+
+## Docker
+
+```bash
+docker build -t stockkeeper .
+docker run --rm -it -v stockkeeper-data:/data stockkeeper init
+docker run --rm -it -v stockkeeper-data:/data stockkeeper login admin
+docker run --rm -it -v stockkeeper-data:/data stockkeeper shell
+```
+
+База, сессия и резервные копии хранятся в томе `stockkeeper-data` и сохраняются
+после удаления контейнера. Программа работает от непривилегированного пользователя.
+
+## CI и дистрибутивы
+
+**При каждом push** (`.github/workflows/ci.yml`) тесты выполняются на Linux (GCC, Clang),
+macOS и Windows, отдельно — под AddressSanitizer и UBSan. Покрытие бизнес-логики должно
+быть не ниже 70 % (NFR-11). Образ Docker собирается и проходит сквозной сценарий.
+
+**При присвоении метки** (`.github/workflows/release.yml`) те же тесты запускаются снова,
+затем собираются дистрибутивы: `.tar.gz` и `.deb` для Linux (x86_64, arm64), `.tar.gz`
+для macOS, `.zip` для Windows и образ в `ghcr.io`. Каждый архив перед публикацией
+распаковывается и проходит сквозной сценарий. Файлы появляются в разделе Releases.
+
+```bash
+git tag v1.0.0            # должна совпадать с VERSION в CMakeLists.txt
+git push origin v1.0.0
+```
+
+Что проверяют тесты: отказ при нехватке товара и откат документа целиком, одновременное
+списание с нескольких рабочих мест, матрицу прав на уровне команд, восстановление из копии,
+автозаказ, сторно, инвентаризацию через выгруженный файл, импорт «всё или ничего».
 
 ## Пример запуска
 

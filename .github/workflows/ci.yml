@@ -1,0 +1,96 @@
+# Тесты при каждом push в любую ветку и в каждом pull request.
+name: Тесты
+
+on:
+  push:
+    branches: ['**']      # метки сюда не входят: ими занимается release.yml
+  pull_request:
+  workflow_call:          # release.yml запускает эти же тесты перед выпуском
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux GCC, os: ubuntu-latest, cxx: g++ }
+          - { name: Linux Clang, os: ubuntu-latest, cxx: clang++ }
+          - { name: macOS, os: macos-latest, cxx: clang++ }
+          # ASan и UBSan находят ошибки памяти и неопределённое поведение,
+          # которые обычный прогон тестов не замечает
+          - name: Linux, санитайзеры
+            os: ubuntu-latest
+            cxx: g++
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+    env:
+      CXX: ${{ matrix.cxx }}
+      CXXFLAGS: -Werror ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Зависимости
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Сборка
+        run: |
+          cmake -S . -B build -DSTOCKKEEPER_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j4
+      - name: Тесты
+        run: ctest --test-dir build -j4 --timeout 120 --output-on-failure --no-tests=error
+
+  windows:
+    name: Windows MSVC
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Сборка
+        run: |
+          vcpkg install sqlite3:x64-windows-static
+          cmake -S . -B build -DSTOCKKEEPER_BUILD_TESTS=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static \
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build --config Release -j4
+      - name: Тесты
+        run: ctest --test-dir build -C Release -j4 --timeout 120 --output-on-failure --no-tests=error
+      - name: Сквозная проверка программы
+        run: tests/e2e.sh build/Release/stockkeeper.exe
+
+  coverage:
+    name: Покрытие бизнес-логики (NFR-11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev gcovr
+      - name: Сборка и тесты
+        run: |
+          cmake -S . -B build -DSTOCKKEEPER_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage
+          cmake --build build -j4
+          ctest --test-dir build -j4 --timeout 120 --output-on-failure --no-tests=error
+      - name: Не менее 70 % строк
+        run: |
+          gcovr --root . --filter 'src/' --exclude 'src/(main|cli_controller|console)\.cpp' \
+            --print-summary --fail-under-line 70 --markdown coverage.md
+          cat coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+  docker:
+    name: Образ Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t stockkeeper .
+      - name: Сквозная проверка образа
+        run: |
+          mkdir work && chmod 777 work
+          E2E_DIR="$PWD/work" tests/e2e.sh docker run --rm -i -v "$PWD/work:/data" stockkeeper

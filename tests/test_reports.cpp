@@ -31,6 +31,9 @@ TEST_F(WarehouseTest, StockReportOnDate) {
     };
     EXPECT_EQ(qtyOf(onJan15, "A-100"), "10");
     EXPECT_EQ(qtyOf(onJan31, "A-100"), "6");
+    // Движения самого дня отчёта входят в остаток.
+    EXPECT_EQ(qtyOf(app->reports.stockReport("2026-01-10"), "A-100"), "10");
+    EXPECT_EQ(qtyOf(app->reports.stockReport("2026-01-09"), "A-100"), "0");
 }
 
 TEST_F(WarehouseTest, MovementReportBalances) {
@@ -89,11 +92,14 @@ TEST_F(WarehouseTest, ImportProductsIsAllOrNothing) {
 }
 
 TEST_F(WarehouseTest, ImportOpeningStockPostsReceipt) {
-    std::string f = writeTemp("stock.csv", "A-100;12\nA-200;3,5\n");
+    std::string f = writeTemp("stock.csv", "A-100;12;400,00\nA-200;3,5\n");
     CsvImporter imp(*app);
     auto res = imp.importOpeningStock(f, manager);
     EXPECT_EQ(res.documentNumber, "ПН-0001");
     EXPECT_DOUBLE_EQ(app->stock.quantityOf(masks), 3.5);
+    auto doc = app->documents.require("ПН-0001");
+    EXPECT_EQ(doc->lines[0].price.toString(), "400.00");  // цена из файла
+    EXPECT_EQ(doc->lines[1].price.toString(), "120.50");  // цена из справочника
 }
 
 TEST_F(WarehouseTest, PurchaseOrderExportHasBomAndSemicolons) {

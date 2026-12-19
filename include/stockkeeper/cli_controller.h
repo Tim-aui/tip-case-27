@@ -26,7 +26,7 @@ public:
     /// Выполнение одной команды (используется в shell и тестах).
     int execute(const std::vector<std::string>& tokens);
 
-    static constexpr const char* kVersion = "1.0.0";
+    static constexpr const char* kVersion = STOCKKEEPER_VERSION;
 
 private:
     using Handler = void (CliController::*)(const Args&);

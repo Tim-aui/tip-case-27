@@ -1,6 +1,7 @@
 // Аутентификация, блокировка и права доступа.
 
 #include "stockkeeper/application.h"
+#include "stockkeeper/util.h"
 
 #include <gtest/gtest.h>
 
@@ -61,4 +62,38 @@ TEST_F(AuthTest, LoginFailuresAreAudited) {
     auto records = app.audit.list(10, "", "login_failed");
     ASSERT_EQ(records.size(), 1u);
     EXPECT_EQ(records[0].login, "nobody");
+}
+
+TEST_F(AuthTest, SessionExpiresAfterTwelveHours) {
+    app.auth.bootstrapAdmin("admin", "admin123");
+    Session s = app.auth.login("admin", "admin123");
+    auto ageHours = [&](int h) {
+        app.db.prepare("UPDATE sessions SET created_at = ?").bind(1, timestampAfter(-3600L * h)).run();
+    };
+    ageHours(11);
+    EXPECT_TRUE(app.auth.resume(s.token).has_value());
+    ageHours(13);
+    EXPECT_FALSE(app.auth.resume(s.token).has_value());
+}
+
+TEST_F(AuthTest, PasswordResetClosesSessionsAndReplacesPassword) {
+    app.auth.bootstrapAdmin("admin", "admin123");
+    Session admin = app.auth.login("admin", "admin123");
+    app.auth.createUser(admin, "sk1", "pass1", Role::Storekeeper);
+    Session stolen = app.auth.login("sk1", "pass1");
+    app.auth.resetPassword(admin, "sk1", "pass2");
+    EXPECT_FALSE(app.auth.resume(stolen.token).has_value());
+    EXPECT_THROW(app.auth.login("sk1", "pass1"), UserError);
+    EXPECT_NO_THROW(app.auth.login("sk1", "pass2"));
+    EXPECT_TRUE(app.auth.resume(admin.token).has_value());
+}
+
+TEST_F(AuthTest, LockoutEndsAndSuccessResetsCounter) {
+    app.auth.bootstrapAdmin("admin", "admin123");
+    for (int i = 0; i < 4; ++i) EXPECT_THROW(app.auth.login("admin", "wrong"), UserError);
+    EXPECT_NO_THROW(app.auth.login("admin", "admin123"));  // счётчик сброшен
+    for (int i = 0; i < 4; ++i) EXPECT_THROW(app.auth.login("admin", "wrong"), UserError);
+    EXPECT_NO_THROW(app.auth.login("admin", "admin123"));
+    app.db.prepare("UPDATE users SET locked_until = ?").bind(1, timestampAfter(-1)).run();
+    EXPECT_NO_THROW(app.auth.login("admin", "admin123"));  // срок блокировки истёк
 }

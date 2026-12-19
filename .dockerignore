@@ -1,0 +1,8 @@
+# В образ попадает только то, что нужно для сборки программы
+*
+!CMakeLists.txt
+!README.md
+!cmake
+!examples
+!include
+!src
