@@ -80,8 +80,9 @@ jobs:
       - name: Не менее 70 % строк
         run: |
           gcovr --root . --filter 'src/' --exclude 'src/(main|cli_controller|console)\.cpp' \
-            --print-summary --fail-under-line 70 --markdown coverage.md
-          cat coverage.md >> "$GITHUB_STEP_SUMMARY"
+            --print-summary --fail-under-line 70 --output coverage.txt
+          cat coverage.txt
+          { echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   docker:
     name: Образ Docker
