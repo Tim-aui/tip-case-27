@@ -110,6 +110,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false   # иначе служебный файл попадёт к дистрибутивам
         with:
           context: .
           platforms: linux/amd64,linux/arm64
